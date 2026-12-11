@@ -12,7 +12,7 @@ const TOOLS: Array<{ id: Tool; label: string; blurb: string; icon: typeof Type }
   { id: "collage", label: "Collage", blurb: "Combine 2 to 8 GIFs into one grid.", icon: LayoutGrid },
   { id: "text", label: "Text", blurb: "Add a caption or emoji to a GIF.", icon: Type },
   { id: "crop", label: "Crop", blurb: "Trim a GIF to the part that matters.", icon: Crop },
-  { id: "compress", label: "Compress", blurb: "Get a GIF under 15 MB without resizing it.", icon: Shrink },
+  { id: "compress", label: "Compress", blurb: "Get a GIF to just under 14.9 MB without resizing it.", icon: Shrink },
 ];
 
 export function SpliceApp() {
@@ -50,7 +50,7 @@ export function SpliceApp() {
                 );
               })}
             </nav>
-            <p className="hidden shrink-0 text-xs text-muted lg:block">Every export stays under 15 MB</p>
+            <p className="hidden shrink-0 text-xs text-muted lg:block">Every export stays under 14.9 MB</p>
           </div>
         </header>
 

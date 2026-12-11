@@ -296,8 +296,19 @@ async function encodePass(
   const frameBytes: number[] = [];
   let before = 0;
 
+  // A fractional level mixes the two whole levels around it across the frames, evenly spread,
+  // so the file size can be tuned finely instead of in big jumps.
+  const base = Math.floor(smoothing);
+  const frac = smoothing - base;
+  let carry = 0;
   for (let n = 0; n < frameIdx.length; n++) {
     const f = frameIdx[n]!;
+    carry += frac;
+    let threshold = base;
+    if (carry >= 1 - 1e-9) {
+      carry -= 1;
+      threshold = base + 1;
+    }
     scene.paint(ctx, size, times[f]!);
     const data = ctx.getImageData(0, 0, width, height).data;
     const whole = n === 0 || fresh.has(f);
@@ -313,13 +324,13 @@ async function encodePass(
         if (!whole) {
           let d = r - shown[q]!;
           if (d < 0) d = -d;
-          if (d <= smoothing) {
+          if (d <= threshold) {
             let e = g - shown[q + 1]!;
             if (e < 0) e = -e;
-            if (e <= smoothing) {
+            if (e <= threshold) {
               e = b - shown[q + 2]!;
               if (e < 0) e = -e;
-              if (e <= smoothing) {
+              if (e <= threshold) {
                 index[p] = TRANSPARENT;
                 continue;
               }
@@ -507,6 +518,10 @@ export async function encodeToBudget(
   // 4. real encode, corrected if the estimate was off
   const all = times.map((_, i) => i);
   let pass: Pass | null = null;
+  // Settings that a real encode showed to come out over the cap, for the fill-up step below.
+  let overSmoothing: number | undefined;
+  let overEdge: number | undefined;
+  let overFrames: number | undefined;
   for (let attempt = 0; attempt < 8; attempt++) {
     const s = scene.sizeAt(edge);
     const label = `Encoding ${s.width}×${s.height} · ${times.length} frames`;
@@ -517,10 +532,16 @@ export async function encodeToBudget(
     const over = pass.bytes.byteLength / goal;
     const maxSmoothing = scene.lockEdge ? MAX_SMOOTHING_LOCKED : MAX_SMOOTHING;
     if (smoothing < maxSmoothing && (scene.lockEdge || over < 1.12)) {
+      overSmoothing = smoothing;
       smoothing = Math.min(maxSmoothing, smoothing + (scene.lockEdge ? 4 : 3));
     } else if (!scene.lockEdge && edge > MIN_EDGE) {
+      overEdge = edge;
+      overSmoothing = undefined;
       edge = Math.max(MIN_EDGE, even(edge * Math.min(0.96, Math.sqrt(1 / over) * 0.985)));
     } else if (times.length > 2) {
+      overFrames = times.length;
+      overSmoothing = undefined;
+      overEdge = undefined;
       times = limitFrames(times, scene.duration, Math.ceil(times.length * 0.75));
       delays = delaysFor(times, scene.duration);
       all.length = 0;
@@ -533,15 +554,80 @@ export async function encodeToBudget(
   if (!pass) throw new Error("Couldn't fit this under the size limit. Try shorter GIFs.");
   if (pass.bytes.byteLength > cap) throw new Error("Couldn't fit this under the size limit. Try shorter GIFs.");
 
+  // 5. fill up to the cap. The first setting that fits can land well under it (the estimate leans
+  // high and the corrections take big steps), so step back toward gentler settings with real encodes
+  // and keep the largest result that still fits. Order: frames, then picture size, then smoothing.
+  const full = cap * 0.996;
+  let extra = 0;
+  const MAX_EXTRA = 9;
+  const room = () => pass!.bytes.byteLength < full && extra < MAX_EXTRA;
+  const attempt = async (tryEdge: number, trySmoothing: number, tryTimes: number[]) => {
+    extra++;
+    const tryDelays = delaysFor(tryTimes, scene.duration);
+    const s = scene.sizeAt(tryEdge);
+    const label = `Filling up to ${(cap / 1_000_000).toFixed(1)} MB · ${s.width}×${s.height}`;
+    const next = await encodePass(scene, palette, tryTimes, tryDelays, tryTimes.map((_, i) => i), new Set(), tryEdge,
+      trySmoothing, (done, total) => onProgress(0.32 + 0.66 * (done / total), label));
+    if (next.bytes.byteLength > cap || next.bytes.byteLength <= pass!.bytes.byteLength) return false;
+    pass = next;
+    edge = tryEdge;
+    smoothing = trySmoothing;
+    times = tryTimes;
+    delays = tryDelays;
+    return true;
+  };
+
+  if (overFrames !== undefined) {
+    let lo = times.length;
+    let hi = overFrames;
+    while (room() && hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      const tryTimes = limitFrames(scene.times, scene.duration, Math.min(frameLimit, mid));
+      if (tryTimes.length <= times.length) break;
+      if (await attempt(edge, smoothing, tryTimes)) lo = mid;
+      else hi = mid;
+    }
+  }
+  if (!scene.lockEdge && edge < ceiling) {
+    let lo = edge;
+    let hi = overEdge ?? ceiling;
+    if (overEdge === undefined && room()) {
+      if (await attempt(ceiling, smoothing, times)) lo = hi;
+    }
+    while (room() && hi - lo > 8) {
+      const mid = even((lo + hi) / 2);
+      if (mid <= lo || mid >= hi) break;
+      if (await attempt(mid, smoothing, times)) lo = mid;
+      else hi = mid;
+    }
+  }
+  if (smoothing > 0) {
+    let lo = overSmoothing ?? -1;
+    let hi = smoothing;
+    while (room() && hi - lo > 1) {
+      const mid = Math.max(0, (lo + hi) >> 1);
+      if (await attempt(edge, mid, times)) hi = mid;
+      else lo = mid;
+    }
+    // then fractional levels between the last that went over and the one that fits
+    lo = Math.max(0, lo);
+    while (room() && hi - lo > 0.06) {
+      const mid = Math.round(((lo + hi) / 2) * 100) / 100;
+      if (await attempt(edge, mid, times)) hi = mid;
+      else lo = mid;
+    }
+  }
+  const done = pass as Pass;
+
   const avgDelay = delays.reduce((sum, d) => sum + d, 0) / Math.max(1, delays.length);
   return {
-    bytes: pass.bytes,
-    width: pass.size.width,
-    height: pass.size.height,
+    bytes: done.bytes,
+    width: done.size.width,
+    height: done.size.height,
     frames: times.length,
     fps: Math.max(1, Math.round(1000 / avgDelay)),
     colors: palette.count,
-    smoothing,
+    smoothing: Math.round(smoothing),
     scale: edge / ceiling,
   };
 }

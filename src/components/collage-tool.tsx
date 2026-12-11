@@ -482,7 +482,7 @@ export function CollageTool() {
           filled === count
             ? result
               ? `${formatMb(result.bytes)} MB, ready to download.`
-              : "Ready. Export finds the sharpest GIF that fits under 15 MB."
+              : "Ready. Export finds the sharpest GIF that fits under 14.9 MB."
             : `Fill ${count - filled} more ${count - filled === 1 ? "cell" : "cells"} to export.`
         }
         ready={ready}

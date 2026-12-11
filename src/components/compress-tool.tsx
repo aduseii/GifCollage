@@ -70,9 +70,9 @@ export function CompressTool() {
         <section className="rounded-lg border border-line bg-surface p-4">
           <h2 className="text-sm font-semibold text-ink">Same picture size, smaller file</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            A GIF over 15 MB is rebuilt at the same width and height: unchanged pixels are dropped from each frame
-            first, and stronger compression is used only if it still does not fit. A GIF already under the limit is
-            left untouched.
+            A GIF over 14.9 MB is rebuilt at the same width and height, as close to 14.9 MB as it will go: unchanged
+            pixels are dropped from each frame first, and only as much extra compression is used as it takes to fit. A
+            GIF already under the limit is left untouched.
           </p>
           {file ? (
             <p className="mt-3 text-sm text-ink">
@@ -135,7 +135,7 @@ export function CompressTool() {
       <ExportBar
         busy={busy}
         progress={progress}
-        hint={file ? "Keeps the width and height. Compresses only if the file is over 15 MB." : "Add a GIF. It will not be resized."}
+        hint={file ? "Keeps the width and height. Brings a GIF over 14.9 MB down to just under it." : "Add a GIF. It will not be resized."}
         ready={!!file && !busy}
         action="Compress"
         downloadName="splice-compressed.gif"

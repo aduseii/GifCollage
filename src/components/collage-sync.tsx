@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Cloud, CloudAlert, CloudOff, LoaderCircle } from "lucide-react";
 import {
-  SignedOutError, connectSync, disconnectSync, syncConnected, syncSupported, takeSignInResult,
+  SignedOutError, connectSync, disconnectSync, syncConnected, syncSupported, takeSignInResult, signInFailureMessage,
 } from "@/lib/cloud-sync";
 import { SAVE_VERSION, pullNewer, pushRemote, readLocal, writeLocal, type CollageSave } from "@/lib/collage-save";
 
@@ -89,7 +89,7 @@ export function useCollageAutosave(state: CollageSnapshot, apply: (next: Collage
     let cancelled = false;
     setCanSync(syncSupported());
     const signIn = takeSignInResult();
-    if (signIn === "failed") setCloud({ status: "error", message: "Google Drive sign-in didn't finish. Try again." });
+    if (signIn && !signIn.ok) setCloud({ status: "error", message: signInFailureMessage(signIn.reason) });
     readLocal()
       .catch(() => null)
       .then((save) => {

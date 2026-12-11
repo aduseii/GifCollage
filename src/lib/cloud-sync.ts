@@ -29,19 +29,31 @@ export const syncSupported = () =>
 
 export const syncConnected = () => Boolean(read(keyName));
 
+/** What to tell the user when the sign-in hub sends back #drive-failed=<reason>. */
+export function signInFailureMessage(reason?: string) {
+  if (reason === "cancelled") return "Google Drive sign-in was cancelled. Tap Connect Google Drive to try again.";
+  if (reason === "stale" || reason === "expired")
+    return "That Google Drive sign-in timed out or was started in another tab. Tap Connect Google Drive once and finish it in this tab.";
+  if (reason === "no-refresh") return "Google didn't give Drive access. Tap Connect Google Drive and allow access on the Google screen.";
+  if (reason?.startsWith("google:")) return `Google turned down the sign-in (${reason.slice(7)}). Try again in a minute.`;
+  return "Google Drive sign-in didn't finish. Try again.";
+}
+
 /**
  * Call once when the app starts. Picks up the key after the sign-in round trip and tidies the address bar.
- * Returns "connected", "failed" or undefined when the page was not coming back from a sign-in.
+ * Returns "connected", a failure with its reason, or undefined when the page was not coming back from a sign-in.
  */
-export function takeSignInResult(): "connected" | "failed" | undefined {
+export function takeSignInResult(): { ok: true } | { ok: false; reason?: string } | undefined {
   if (typeof window === "undefined") return undefined;
   const hash = window.location.hash;
-  let result: "connected" | "failed" | undefined;
+  let result: { ok: true } | { ok: false; reason?: string } | undefined;
   if (hash.startsWith("#drive-key=")) {
     write(keyName, decodeURIComponent(hash.slice("#drive-key=".length)));
-    result = "connected";
+    result = { ok: true };
+  } else if (hash.startsWith("#drive-failed=")) {
+    result = { ok: false, reason: decodeURIComponent(hash.slice("#drive-failed=".length)) };
   } else if (hash.startsWith("#drive-")) {
-    result = "failed";
+    result = { ok: false };
   }
   if (result) history.replaceState(history.state, "", window.location.pathname + window.location.search);
   return result;

@@ -5,6 +5,7 @@ import { exportCollage } from "@/lib/gif/export-client";
 import { layoutById, layoutsFor, type Count, type Layout } from "@/lib/gif/layouts";
 import { MAX_GIF_BYTES, TARGETS, formatMb, type TargetId } from "@/lib/gif/limits";
 import { ExportBar, ResultCard, type ToolResult } from "./tool-bits";
+import { CloudPanel, useCollageAutosave, type CollageSnapshot } from "./collage-sync";
 
 type Fit = "cover" | "contain";
 type Mat = "black" | "paper";
@@ -74,6 +75,29 @@ export function CollageTool() {
   const jobRef = useRef(0);
   const resultUrl = useRef<string | null>(null);
   const bulkId = "add-gifs";
+
+  const autosave = useCollageAutosave(
+    { count, layoutId, aspectKey, fit, target, mat, gap, slots: slots.map((slot) => (slot ? { name: slot.name, file: slot.file } : null)) },
+    (next: CollageSnapshot) => {
+      const nextCount = (COUNTS.includes(next.count as Count) ? next.count : 4) as Count;
+      setCount(nextCount);
+      setLayoutId(layoutById(nextCount, next.layoutId).id);
+      if (next.aspectKey in ASPECTS) setAspectKey(next.aspectKey as AspectKey);
+      if (next.fit === "cover" || next.fit === "contain") setFit(next.fit);
+      if (next.target in TARGETS) setTarget(next.target as TargetId);
+      if (next.mat in MATS) setMat(next.mat as Mat);
+      if (next.gap in GAPS) setGap(next.gap as Gap);
+      setSelected(null);
+      setSlots((prev) => {
+        prev.forEach((slot) => slot && URL.revokeObjectURL(slot.url));
+        return Array.from({ length: nextCount }, (_, i) => {
+          const item = next.slots[i];
+          return item ? slotFromFile(item.file) : null;
+        });
+      });
+      rememberResult(null);
+    },
+  );
 
   const layout = layoutById(count, layoutId);
   const { cols, rows } = layout;
@@ -254,6 +278,9 @@ export function CollageTool() {
 
   const settings = (
     <div className="flex flex-col gap-6">
+      {autosave.canSync ? (
+        <CloudPanel cloud={autosave.cloud} onSync={() => void autosave.sync()} onOff={() => autosave.setCloud({ status: "off" })} />
+      ) : null}
       <Panel title="Layout" aside={`${count} GIFs`}>
         <div className="grid grid-cols-4 gap-2">
           {COUNTS.map((n) => (

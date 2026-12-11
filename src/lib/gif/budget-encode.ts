@@ -558,9 +558,15 @@ export async function encodeToBudget(
   // high and the corrections take big steps), so step back toward gentler settings with real encodes
   // and keep the largest result that still fits. Order: frames, then picture size, then smoothing.
   const full = cap * 0.996;
+  // Worst case: never settle under this while a gentler setting is still left to try.
+  const floor = cap - 400_000;
   let extra = 0;
   const MAX_EXTRA = 9;
-  const room = () => pass!.bytes.byteLength < full && extra < MAX_EXTRA;
+  const MAX_EXTRA_UNDER_FLOOR = 18;
+  const room = () => {
+    const size = pass!.bytes.byteLength;
+    return (size < full && extra < MAX_EXTRA) || (size < floor && extra < MAX_EXTRA_UNDER_FLOOR);
+  };
   const attempt = async (tryEdge: number, trySmoothing: number, tryTimes: number[]) => {
     extra++;
     const tryDelays = delaysFor(tryTimes, scene.duration);
